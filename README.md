@@ -236,7 +236,7 @@ Both scripts are optimized for minimal performance impact:
 - **Features**: Real-time info display, auto-play control, XPath targeting
 
 ### YouTube Speed Panel Extension
-- **Script Version**: 1.6
+- **Script Version**: 1.7
 - **Grant Permissions**: None (runs in page context)
 - **Namespace**: http://tampermonkey.net/
 - **Features**: Extra speed presets, expanded slider range, extended +/- controls, native speed panel integration
