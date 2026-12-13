@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Speed Panel Extension
 // @namespace    http://tampermonkey.net/
-// @version      1.3
-// @description  Extend YouTube's variable speed panel with extra presets and a 10x slider, with minimal overhead.
+// @version      1.4
+// @description  Extend YouTube's variable speed panel with extra presets and controls up to 16x, with minimal overhead.
 // @match        https://www.youtube.com/*
 // @grant        none
 // ==/UserScript==
@@ -144,6 +144,20 @@
     });
   }
 
+  function setPlaybackRate(content, rate) {
+    const video = getVideo();
+    if (!video) return;
+
+    const boundedRate = Math.min(config.sliderMax, Math.max(config.sliderMin, rate));
+    const normalizedRate = Number(boundedRate.toFixed(2));
+    video.playbackRate = normalizedRate;
+    video.dispatchEvent(new Event('ratechange'));
+
+    const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+    if (slider) slider.value = String(normalizedRate);
+    updateSpeedWording(content, normalizedRate);
+  }
+
   function patchSlider(content) {
     const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
     if (!slider) {
@@ -155,19 +169,27 @@
     slider.max = String(config.sliderMax);
     slider.step = String(config.sliderStep);
 
-    const indicatorText = content.querySelector('.ytp-speedslider-text');
-
     slider.addEventListener('input', () => {
-      const v = getVideo();
-      if (!v) return;
       const rate = parseFloat(slider.value);
-      v.playbackRate = rate;
-      v.dispatchEvent(new Event('ratechange'));
-      if (indicatorText) {
-        indicatorText.textContent = `${rate.toFixed(2).replace(/\.00$/, ':--')}x`;
-      }
+      setPlaybackRate(content, rate);
       log('slider input', rate);
     }, { once: false });
+
+    content.addEventListener('click', event => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+
+      const button = target.closest('.ytp-speedslider-plus, .ytp-speedslider-minus');
+      if (!button || !content.contains(button)) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const direction = button.matches('.ytp-speedslider-plus') ? 1 : -1;
+      const currentRate = parseFloat(slider.value);
+      setPlaybackRate(content, currentRate + direction * config.sliderStep);
+      log('speed button clicked', direction > 0 ? 'plus' : 'minus', slider.value);
+    }, true);
 
     log('patchSlider(): slider patched', {
       min: slider.min,
@@ -211,18 +233,7 @@
       wrapper.appendChild(button);
 
       button.addEventListener('click', () => {
-        const v = getVideo();
-        if (!v) return;
-        v.playbackRate = speed;
-        v.dispatchEvent(new Event('ratechange'));
-      const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
-          if (!slider) {
-              log('patchSlider(): slider not found');
-              return;
-          }
-      slider.value = speed;
-
-      updateSpeedWording(content, speed);
+        setPlaybackRate(content, speed);
 
         log('extra chip clicked', speed);
       });
