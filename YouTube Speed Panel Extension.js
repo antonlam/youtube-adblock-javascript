@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Speed Panel Extension
 // @namespace    http://tampermonkey.net/
-// @version      1.7
+// @version      1.9
 // @description  Extend YouTube's variable speed panel with extra presets and controls up to 16x, with minimal overhead.
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -282,9 +282,46 @@
         const mainDisplay = content.querySelector('.ytp-variable-speed-panel-display > span');
         const sliderDisplay = content.querySelector('.ytp-speedslider-text');
 
-        if (mainDisplay)  mainDisplay.textContent = text;
-        if (sliderDisplay)  sliderDisplay.textContent = text;
+         if (mainDisplay && mainDisplay.textContent !== text) mainDisplay.textContent = text;
+         if (sliderDisplay && sliderDisplay.textContent !== text) sliderDisplay.textContent = text;
     }
+
+   function syncSpeedPanelFromVideo(content) {
+     const video = getVideo();
+     if (!video || !hasCustomSpeedControls(content)) return;
+
+     const rate = Math.min(config.sliderMax, Math.max(config.sliderMin, video.playbackRate));
+     const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+     const row = content.querySelector('.ytp-variable-speed-panel-slider-container');
+     if (slider && Number(slider.value) !== rate) updateSliderAppearance(slider, rate);
+
+     const minusButton = row ? getSpeedButton(row, -1) : null;
+     const plusButton = row ? getSpeedButton(row, 1) : null;
+     if (minusButton) minusButton.disabled = rate <= config.sliderMin;
+     if (plusButton) plusButton.disabled = rate >= config.sliderMax;
+     updateSpeedWording(content, rate);
+   }
+
+   function syncSettingsMenuFromVideo() {
+     const video = getVideo();
+     const popup = document.querySelector('.ytp-popup.ytp-settings-menu');
+     if (!video || !popup) return;
+
+     const speedItem = Array.from(popup.querySelectorAll('.ytp-menuitem')).find(item => {
+       const path = item.querySelector('.ytp-menuitem-icon path');
+       const pathData = path ? path.getAttribute('d') || '' : '';
+       const label = item.querySelector('.ytp-menuitem-label');
+       const labelText = label ? label.textContent.trim() : '';
+       return pathData.startsWith('M12 1c1.44') ||
+         /^(playback speed|播放速度)$/i.test(labelText);
+     });
+     const value = speedItem ? speedItem.querySelector('.ytp-menuitem-content') : null;
+     if (!value) return;
+
+     const rate = Number(video.playbackRate.toFixed(2));
+     const text = rate === 1 ? 'Normal' : String(rate);
+     if (value.textContent.trim() !== text) value.textContent = text;
+   }
 
   function patchPresetChips(content) {
     const chipsContainer = content.querySelector('.ytp-variable-speed-panel-chips');
@@ -347,6 +384,7 @@
       content.__ytSpeedPanelPresetsPatched = true;
     }
 
+    syncSpeedPanelFromVideo(content);
     log('patchOnceWhenPanelIsOpen(): done');
   }
 
@@ -357,6 +395,7 @@
 
     const observer = new MutationObserver(() => {
       // When DOM changes, try once; cheap check
+      syncSettingsMenuFromVideo();
       patchOnceWhenPanelIsOpen();
     });
 
