@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Speed Panel Extension
 // @namespace    http://tampermonkey.net/
-// @version      1.4
+// @version      1.5
 // @description  Extend YouTube's variable speed panel with extra presets and controls up to 16x, with minimal overhead.
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -175,26 +175,36 @@
       log('slider input', rate);
     }, { once: false });
 
-    content.addEventListener('click', event => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-
-      const button = target.closest('.ytp-speedslider-plus, .ytp-speedslider-minus');
-      if (!button || !content.contains(button)) return;
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
-
-      const direction = button.matches('.ytp-speedslider-plus') ? 1 : -1;
-      const currentRate = parseFloat(slider.value);
-      setPlaybackRate(content, currentRate + direction * config.sliderStep);
-      log('speed button clicked', direction > 0 ? 'plus' : 'minus', slider.value);
-    }, true);
+    patchSpeedButtons(content, slider);
 
     log('patchSlider(): slider patched', {
       min: slider.min,
       max: slider.max,
       step: slider.step
+    });
+  }
+
+  function patchSpeedButtons(content, slider) {
+    [
+      { selector: '.ytp-speedslider-minus', direction: -1 },
+      { selector: '.ytp-speedslider-plus', direction: 1 }
+    ].forEach(({ selector, direction }) => {
+      const button = content.querySelector(selector);
+      if (!button) {
+        log('patchSpeedButtons(): button not found', selector);
+        return;
+      }
+
+      const replacement = button.cloneNode(true);
+      button.replaceWith(replacement);
+      replacement.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        const currentRate = parseFloat(slider.value);
+        setPlaybackRate(content, currentRate + direction * config.sliderStep);
+        log('speed button clicked', direction > 0 ? 'plus' : 'minus', slider.value);
+      });
     });
   }
 
