@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Speed Panel Extension
 // @namespace    http://tampermonkey.net/
-// @version      1.3
-// @description  Extend YouTube's variable speed panel with extra presets and a 10x slider, with minimal overhead.
+// @version      1.9
+// @description  Extend YouTube's variable speed panel with extra presets and controls up to 16x, with minimal overhead.
 // @match        https://www.youtube.com/*
 // @grant        none
 // ==/UserScript==
@@ -144,36 +144,137 @@
     });
   }
 
-  function patchSlider(content) {
+  function setPlaybackRate(content, rate) {
+    const video = getVideo();
+    if (!video) return;
+
+    const boundedRate = Math.min(config.sliderMax, Math.max(config.sliderMin, rate));
+    const normalizedRate = Number(boundedRate.toFixed(2));
+    video.playbackRate = normalizedRate;
+
     const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
-    if (!slider) {
+    if (slider) updateSliderAppearance(slider, normalizedRate);
+
+    const row = content.querySelector('.ytp-variable-speed-panel-slider-container');
+    const minusButton = row ? getSpeedButton(row, -1) : null;
+    const plusButton = row ? getSpeedButton(row, 1) : null;
+    if (minusButton) minusButton.disabled = normalizedRate <= config.sliderMin;
+    if (plusButton) plusButton.disabled = normalizedRate >= config.sliderMax;
+    updateSpeedWording(content, normalizedRate);
+  }
+
+  function getSpeedButton(row, direction) {
+    const symbol = direction > 0 ? '+' : '-';
+    return Array.from(row.querySelectorAll('.ytp-variable-speed-panel-increment-button'))
+      .find(button => button.textContent.trim() === symbol) || null;
+  }
+
+  function updateSliderAppearance(slider, rate) {
+    const percent = ((rate - config.sliderMin) / (config.sliderMax - config.sliderMin)) * 100;
+    slider.value = String(rate);
+    slider.setAttribute('aria-valuenow', String(rate));
+    slider.setAttribute('aria-valuemin', String(config.sliderMin));
+    slider.setAttribute('aria-valuemax', String(config.sliderMax));
+    slider.setAttribute('aria-valuetext', rate.toFixed(2));
+    slider.style.setProperty('--yt-slider-shape-gradient-percent', `${percent}%`);
+  }
+
+  function patchSlider(content) {
+    const nativeSlider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+    if (!nativeSlider) {
       log('patchSlider(): slider not found');
-      return;
+      return false;
     }
 
-    slider.min = String(config.sliderMin);
-    slider.max = String(config.sliderMax);
-    slider.step = String(config.sliderStep);
+    const nativeRow = nativeSlider.closest('.ytp-variable-speed-panel-slider-container');
+    if (!nativeRow) {
+      log('patchSlider(): native speed control row not found');
+      return false;
+    }
 
-    const indicatorText = content.querySelector('.ytp-speedslider-text');
+    const row = nativeRow.cloneNode(true);
+    const slider = row.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+    if (!slider) {
+      log('patchSlider(): cloned slider not found');
+      return false;
+    }
 
-    slider.addEventListener('input', () => {
-      const v = getVideo();
-      if (!v) return;
+    nativeRow.replaceWith(row);
+    row.dataset.ytSpeedPanelCustom = 'true';
+    slider.dataset.ytSpeedPanelCustom = 'true';
+    slider.setAttribute('min', String(config.sliderMin));
+    slider.setAttribute('max', String(config.sliderMax));
+    slider.setAttribute('step', String(config.sliderStep));
+    slider.setAttribute('aria-valuemin', String(config.sliderMin));
+    slider.setAttribute('aria-valuemax', String(config.sliderMax));
+
+    const video = getVideo();
+    const initialRate = video ? video.playbackRate : parseFloat(nativeSlider.value);
+    updateSliderAppearance(
+      slider,
+      Math.min(config.sliderMax, Math.max(config.sliderMin, initialRate))
+    );
+
+    slider.addEventListener('input', event => {
+      event.stopImmediatePropagation();
       const rate = parseFloat(slider.value);
-      v.playbackRate = rate;
-      v.dispatchEvent(new Event('ratechange'));
-      if (indicatorText) {
-        indicatorText.textContent = `${rate.toFixed(2).replace(/\.00$/, ':--')}x`;
-      }
+      setPlaybackRate(content, rate);
       log('slider input', rate);
     }, { once: false });
+
+    if (!patchSpeedButtons(content, row, slider)) return false;
 
     log('patchSlider(): slider patched', {
       min: slider.min,
       max: slider.max,
       step: slider.step
     });
+    return true;
+  }
+
+  function patchSpeedButtons(content, row, slider) {
+    let buttonsPatched = true;
+    [
+      { direction: -1 },
+      { direction: 1 }
+    ].forEach(({ direction }) => {
+      const button = getSpeedButton(row, direction);
+      if (!button) {
+        log('patchSpeedButtons(): button not found', direction);
+        buttonsPatched = false;
+        return;
+      }
+
+      button.dataset.ytSpeedPanelCustom = 'true';
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        const currentRate = parseFloat(slider.value);
+        setPlaybackRate(content, currentRate + direction * config.sliderStep);
+        log('speed button clicked', direction > 0 ? 'plus' : 'minus', slider.value);
+      });
+    });
+    return buttonsPatched;
+  }
+
+  function hasCustomSpeedControls(content) {
+    const row = content.querySelector('.ytp-variable-speed-panel-slider-container');
+    if (!row || row.dataset.ytSpeedPanelCustom !== 'true') return false;
+
+    const slider = row.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+    const minusButton = getSpeedButton(row, -1);
+    const plusButton = getSpeedButton(row, 1);
+
+    return !!slider &&
+      slider.dataset.ytSpeedPanelCustom === 'true' &&
+      Number(slider.min) === config.sliderMin &&
+      Number(slider.max) === config.sliderMax &&
+      Number(slider.step) === config.sliderStep &&
+      !!minusButton &&
+      minusButton.dataset.ytSpeedPanelCustom === 'true' &&
+      !!plusButton &&
+      plusButton.dataset.ytSpeedPanelCustom === 'true';
   }
 
    function updateSpeedWording(content, speed) {
@@ -181,9 +282,46 @@
         const mainDisplay = content.querySelector('.ytp-variable-speed-panel-display > span');
         const sliderDisplay = content.querySelector('.ytp-speedslider-text');
 
-        if (mainDisplay)  mainDisplay.textContent = text;
-        if (sliderDisplay)  sliderDisplay.textContent = text;
+         if (mainDisplay && mainDisplay.textContent !== text) mainDisplay.textContent = text;
+         if (sliderDisplay && sliderDisplay.textContent !== text) sliderDisplay.textContent = text;
     }
+
+   function syncSpeedPanelFromVideo(content) {
+     const video = getVideo();
+     if (!video || !hasCustomSpeedControls(content)) return;
+
+     const rate = Math.min(config.sliderMax, Math.max(config.sliderMin, video.playbackRate));
+     const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
+     const row = content.querySelector('.ytp-variable-speed-panel-slider-container');
+     if (slider && Number(slider.value) !== rate) updateSliderAppearance(slider, rate);
+
+     const minusButton = row ? getSpeedButton(row, -1) : null;
+     const plusButton = row ? getSpeedButton(row, 1) : null;
+     if (minusButton) minusButton.disabled = rate <= config.sliderMin;
+     if (plusButton) plusButton.disabled = rate >= config.sliderMax;
+     updateSpeedWording(content, rate);
+   }
+
+   function syncSettingsMenuFromVideo() {
+     const video = getVideo();
+     const popup = document.querySelector('.ytp-popup.ytp-settings-menu');
+     if (!video || !popup) return;
+
+     const speedItem = Array.from(popup.querySelectorAll('.ytp-menuitem')).find(item => {
+       const path = item.querySelector('.ytp-menuitem-icon path');
+       const pathData = path ? path.getAttribute('d') || '' : '';
+       const label = item.querySelector('.ytp-menuitem-label');
+       const labelText = label ? label.textContent.trim() : '';
+       return pathData.startsWith('M12 1c1.44') ||
+         /^(playback speed|播放速度)$/i.test(labelText);
+     });
+     const value = speedItem ? speedItem.querySelector('.ytp-menuitem-content') : null;
+     if (!value) return;
+
+     const rate = Number(video.playbackRate.toFixed(2));
+     const text = rate === 1 ? 'Normal' : String(rate);
+     if (value.textContent.trim() !== text) value.textContent = text;
+   }
 
   function patchPresetChips(content) {
     const chipsContainer = content.querySelector('.ytp-variable-speed-panel-chips');
@@ -211,18 +349,7 @@
       wrapper.appendChild(button);
 
       button.addEventListener('click', () => {
-        const v = getVideo();
-        if (!v) return;
-        v.playbackRate = speed;
-        v.dispatchEvent(new Event('ratechange'));
-      const slider = content.querySelector('input.ytp-varispeed-input-slider.ytp-input-slider');
-          if (!slider) {
-              log('patchSlider(): slider not found');
-              return;
-          }
-      slider.value = speed;
-
-      updateSpeedWording(content, speed);
+        setPlaybackRate(content, speed);
 
         log('extra chip clicked', speed);
       });
@@ -246,18 +373,18 @@
       innerPanel.style.height = '330px';
     }
 
-    // Avoid re-patching the same instance
-    if (content.__ytSpeedPanelPatched) {
-      return;
+    if (!hasCustomSpeedControls(content)) {
+      patchSlider(content);
     }
-    content.__ytSpeedPanelPatched = true;
 
-    log('patchOnceWhenPanelIsOpen(): patching');
+    if (!content.__ytSpeedPanelPresetsPatched &&
+        content.querySelector('.ytp-variable-speed-panel-chips')) {
+      logPremiumGate(content);
+      patchPresetChips(content);
+      content.__ytSpeedPanelPresetsPatched = true;
+    }
 
-    logPremiumGate(content);
-    patchSlider(content);
-    patchPresetChips(content);
-
+    syncSpeedPanelFromVideo(content);
     log('patchOnceWhenPanelIsOpen(): done');
   }
 
@@ -268,10 +395,16 @@
 
     const observer = new MutationObserver(() => {
       // When DOM changes, try once; cheap check
+      syncSettingsMenuFromVideo();
       patchOnceWhenPanelIsOpen();
     });
 
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['min', 'max', 'step']
+    });
     log('MutationObserver set up');
   }
 

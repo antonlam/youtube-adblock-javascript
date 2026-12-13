@@ -124,6 +124,7 @@ Removes Shorts shelves, redirects `/shorts/` links to standard watch pages, and 
 #### Speed Panel Enhancements
 - **Extra Presets**: Adds additional playback speeds such as 3x, 5x, 7x, 9x, and 10x
 - **Extended Slider Range**: Expands the native slider to support speeds up to 16x
+- **Rebuilt Speed Controls**: Recreates the native slider and +/- buttons using YouTube's original markup and styling, with a 0.25x–16x range
 - **Native Panel Integration**: Works within YouTube's existing variable-speed popup for a consistent experience
 - **Live UI Updates**: Keeps the visible speed readout and slider value in sync with the current playback rate
 
@@ -235,10 +236,10 @@ Both scripts are optimized for minimal performance impact:
 - **Features**: Real-time info display, auto-play control, XPath targeting
 
 ### YouTube Speed Panel Extension
-- **Script Version**: 1.3
+- **Script Version**: 1.9
 - **Grant Permissions**: None (runs in page context)
 - **Namespace**: http://tampermonkey.net/
-- **Features**: Extra speed presets, expanded slider range, native speed panel integration
+- **Features**: Extra speed presets, expanded slider range, extended +/- controls, native speed panel integration
 
 ### Remove YouTube Shorts
 - **Script Version**: 1.0
